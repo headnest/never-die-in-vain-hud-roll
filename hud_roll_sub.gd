@@ -1,10 +1,13 @@
 extends "res://scripts/hud.gd"
 
 # Roll-stabilized attitude symbology for LORE (and RING SIGHT) HUD styles.
+# Branch x_gun: adds dotless X reticle (shrinks & highlights on BETA target assist)
+# and centers the rangefinder readout directly below the X reticle.
 # STANDARD HUD is left unmodified.
-# Center gun reticle and rangefinder readout use the game's original drawing.
 
 var _hud_lore_scr: Script = null
+var _empty_font: FontFile = null
+var _real_ret_font: Font = null
 var _spoof_active: bool = false
 var _saved_cam_xf: Transform3D = Transform3D.IDENTITY
 var _saved_cam_fov: float = 74.0
@@ -23,11 +26,17 @@ var _saved_ck_apitch: float = 0.0
 var _real_view_pitch_deg: float = 0.0
 var _real_roll_rad: float = 0.0
 var _drawing_fan_reticle: bool = false
+var _assist_a: float = 0.0
 
 func _ensure_lore_script() -> Script:
 	if _hud_lore_scr == null:
 		_hud_lore_scr = load("res://scripts/hud_lore.gd")
 	return _hud_lore_scr
+
+func _ensure_empty_font() -> FontFile:
+	if _empty_font == null:
+		_empty_font = FontFile.new()
+	return _empty_font
 
 func _is_flight_hud_ready() -> bool:
 	if p == null or world_cam == null:
@@ -170,20 +179,27 @@ func _reticle(f, w, h):
 	if is_lore_active:
 		_draw_lore_pitch_ladder(f, float(w), float(h), _real_view_pitch_deg, _real_roll_rad)
 
-	# Suppress vanilla closed HudFan.ring whenever LORE or RING SIGHT is active,
-	# while keeping vanilla 3D boresight projection, rangefinder, reticle, and hit/jam marks.
+	# Pass an empty FontFile to super._reticle so the vanilla upper-right range text
+	# is hidden without risking null Font errors; restore the real font for _jam_pips
+	# and draw our centered range readout directly below the X reticle.
 	if (bool(lore) or bool(fan)) and _is_flight_hud_ready():
 		var prev_fan: bool = bool(fan)
+		_real_ret_font = f
 		_drawing_fan_reticle = true
 		fan = false
-		super._reticle(f, w, h)
+		super._reticle(_ensure_empty_font(), w, h)
 		fan = prev_fan
 		_drawing_fan_reticle = false
+		_real_ret_font = null
 	else:
 		super._reticle(f, w, h)
 
 	if was_spoofed or is_lore_active:
 		_apply_spoof()
+
+func _jam_pips(f, c, w, h):
+	var use_f = _real_ret_font if _real_ret_font != null else f
+	super._jam_pips(use_f, c, w, h)
 
 func _fp_marker(w, h):
 	var s: bool = _spoof_active
@@ -251,7 +267,6 @@ func _draw_line_outside_circle(p0: Vector2, p1: Vector2, col: Color, width: floa
 	var c_val: float = f_v.length_squared() - cr * cr
 	var disc: float = b * b - 4.0 * a * c_val
 	if disc <= 0.0:
-		# No intersection: either entirely outside (draw) or entirely inside (skip).
 		if c_val > 0.0:
 			_over.draw_line(p0, p1, col, width, true)
 		return
@@ -260,7 +275,6 @@ func _draw_line_outside_circle(p0: Vector2, p1: Vector2, col: Color, width: floa
 	var t1: float = (-b - sq) / (2.0 * a)
 	var t2: float = (-b + sq) / (2.0 * a)
 
-	# Segment is inside the circle for t in (t1, t2); draw portions outside [t1, t2].
 	if t2 <= 0.0 or t1 >= 1.0:
 		_over.draw_line(p0, p1, col, width, true)
 		return
@@ -278,7 +292,6 @@ func _draw_lore_pitch_ladder(f: Font, w: float, h: float, pitch_deg: float, roll
 
 	var center := Vector2(w * 0.5, h * 0.5)
 	var sc: float = h / 720.0
-	# Circular culling around reticle center: arc radius (96*sc) + outward tick (10*sc) + 2px margin.
 	var cull_c: Vector2 = _ret_at if (_ret_at.x > 1.0 and _ret_at.y > 1.0) else center
 	var cull_r: float = (96.0 + 10.0) * sc + 2.0
 
@@ -356,14 +369,33 @@ func _rot_pt(center: Vector2, lx: float, ly: float, cos_r: float, sin_r: float) 
 		center.y + lx * sin_r + ly * cos_r
 	)
 
+func _process(delta):
+	super._process(delta)
+	var target_a: float = _get_assist_target()
+	_assist_a = move_toward(_assist_a, target_a, delta * 7.5)
+
+func _get_assist_target() -> float:
+	var a: float = clampf(float(_ret_lock), 0.0, 1.0)
+	if weapons != null:
+		if bool(weapons.get("_aim_assisted")) or bool(weapons.get("_far_beta")):
+			a = 1.0
+	return a
+
+func _get_range_text() -> String:
+	if weapons == null:
+		return "---"
+	var rv = weapons.aim_range() if weapons.has_method("aim_range") else weapons.get("_arm_rng")
+	if rv is float or rv is int:
+		var d: float = float(rv)
+		if is_finite(d) and d > 0.5 and d < 99999.0:
+			var km_10: float = floor(d / 100.0 + 0.5) / 10.0
+			return "%.1f" % km_10
+	return "---"
+
 func _reticle_mark(c, col, third):
 	if not (bool(lore) or bool(fan) or _drawing_fan_reticle) or p == null or world_cam == null or _over == null:
 		super._reticle_mark(c, col, third)
 		return
-
-	# 1. Draw the game's original center gun reticle (with native BETA target-assist highlight).
-	# Pass third = false so 3rd-person doesn't draw the vanilla closed ring over our Awareness Arc.
-	super._reticle_mark(c, col, false)
 
 	var pitch_deg: float = _real_view_pitch_deg
 	var roll_rad: float = _real_roll_rad
@@ -371,15 +403,52 @@ func _reticle_mark(c, col, third):
 	var h: float = _over.size.y if _over.size.y > 0.0 else 720.0
 	var sc: float = h / 720.0
 	var ctr: Vector2 = c
-	var arc_col: Color = col
+	var base_col: Color = col
+
+	var assist_k: float = clampf(_assist_a, 0.0, 1.0)
+	var arc_col: Color = base_col
+	var ink_col: Color = base_col
 	if bool(lore):
 		var hl := _ensure_lore_script()
 		if hl != null:
 			var k: float = clampf(float(os_k), 0.2, 1.5)
 			var c_line: Color = hl.LINE
+			var c_ink: Color = hl.INK
 			arc_col = Color(c_line.r * k, c_line.g * k, c_line.b * k, c_line.a)
+			ink_col = Color(c_ink.r * k, c_ink.g * k, c_ink.b * k, c_ink.a)
 
-	# 2. Attitude Awareness Arc (1.5x radius = 96*sc, view pitch + TSF roll):
+	# 1. Center dotless X reticle (constant HUD color; tightens slightly with assist)
+	var x_in: float = lerpf(6.0, 5.0, assist_k) * sc
+	var x_out: float = lerpf(15.5, 13.0, assist_k) * sc
+	for i in range(4):
+		var a: float = PI * 0.25 + float(i) * PI * 0.5
+		var dir := Vector2(cos(a), sin(a))
+		_over.draw_line(ctr + dir * x_in, ctr + dir * x_out, ink_col, 1.5, true)
+
+	# 1b. Target-assist diamond (◇) fading in to just kiss the inner ends of the X
+	#     At 45 deg, diamond edge distance from center is d_r / sqrt(2), so d_r = x_in * sqrt(2) ~= 7.1*sc.
+	if assist_k > 0.01:
+		var d_r: float = lerpf(11.5, 7.1, assist_k) * sc
+		var d_col := Color(ink_col.r, ink_col.g, ink_col.b, ink_col.a * assist_k)
+		var pts_d := PackedVector2Array([
+			ctr + Vector2(0.0, -d_r),
+			ctr + Vector2(d_r, 0.0),
+			ctr + Vector2(0.0, d_r),
+			ctr + Vector2(-d_r, 0.0),
+			ctr + Vector2(0.0, -d_r),
+		])
+		_over.draw_polyline(pts_d, d_col, 1.4, true)
+
+	# 2. Rangefinder readout centered directly below the X reticle (km, 1 decimal place)
+	var rf_font: Font = _real_ret_font if _real_ret_font != null else _font_over
+	if rf_font != null:
+		var rf_fs: int = maxi(11, int(round(h * 0.014)))
+		var rf_txt: String = _get_range_text()
+		var rf_w: float = 120.0 * sc
+		var rf_pos := Vector2(ctr.x - rf_w * 0.5, ctr.y + 26.0 * sc)
+		_over.draw_string(rf_font, rf_pos, rf_txt, HORIZONTAL_ALIGNMENT_CENTER, rf_w, rf_fs, ink_col)
+
+	# 3. Attitude Awareness Arc (1.5x radius = 96*sc, view pitch + TSF roll):
 	#    pitch =   0 deg -> 180 deg arc (bottom semicircle)
 	#    pitch = +90 deg ->   0 deg (arc disappears)
 	#    pitch = -90 deg -> 360 deg (full circle)
@@ -402,7 +471,7 @@ func _reticle_mark(c, col, third):
 			var ed := Vector2(cos(ea), sin(ea))
 			_over.draw_line(ctr + ed * r_arc, ctr + ed * (r_arc + tick_len), arc_col, 1.6, true)
 
-	# 3. Reference decorations:
+	# 4. Reference decorations:
 	#    - Screen-fixed horizontal ticks (left & right at 9 & 3 o'clock)
 	_over.draw_line(ctr + Vector2(-r_arc, 0.0), ctr + Vector2(-(r_arc + tick_len), 0.0), arc_col, 1.6, true)
 	_over.draw_line(ctr + Vector2(r_arc, 0.0), ctr + Vector2(r_arc + tick_len, 0.0), arc_col, 1.6, true)
