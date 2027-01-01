@@ -573,7 +573,7 @@ func _reticle_mark(c, col, third):
 		_over.draw_string(rf_font, rf_pos + Vector2(1.0, 1.0), rf_txt, HORIZONTAL_ALIGNMENT_CENTER, rf_w, rf_fs, sh_col)
 		_over.draw_string(rf_font, rf_pos, rf_txt, HORIZONTAL_ALIGNMENT_CENTER, rf_w, rf_fs, ink_col)
 
-	# 3. Attitude Awareness Arc (1.5x radius = 96*sc, view pitch + TSF roll):
+	# 3. Attitude Awareness Arc & reference decorations (2-pass: all shadows first, then foreground, arc body last)
 	#    pitch =   0 deg -> 180 deg arc (bottom semicircle)
 	#    pitch = +90 deg ->   0 deg (arc disappears)
 	#    pitch = -90 deg -> 360 deg (full circle)
@@ -581,49 +581,51 @@ func _reticle_mark(c, col, third):
 	var tick_len: float = 10.0 * sc
 	var arc_deg: float = clampf(180.0 - 2.0 * pitch_deg, 0.0, 360.0)
 	var nadir_a: float = PI * 0.5 + roll_rad
-
-	if arc_deg >= 359.5:
-		_over.draw_arc(ctr, r_arc, 0.0, TAU, 96, sh_col, 3.5, true)
-		_over.draw_arc(ctr, r_arc, 0.0, TAU, 96, arc_col, 1.7, true)
-	elif arc_deg > 0.5:
-		var half_arc: float = deg_to_rad(arc_deg * 0.5)
-		var a_start: float = nadir_a - half_arc
-		var a_end: float = nadir_a + half_arc
-		var pts: int = maxi(20, int(round(arc_deg / 360.0 * 96.0)))
-		_over.draw_arc(ctr, r_arc, a_start, a_end, pts, sh_col, 3.5, true)
-		for ea in [a_start, a_end]:
-			var ed := Vector2(cos(ea), sin(ea))
-			_over.draw_line(ctr + ed * r_arc, ctr + ed * (r_arc + tick_len), sh_col, 3.4, true)
-		_over.draw_arc(ctr, r_arc, a_start, a_end, pts, arc_col, 1.7, true)
-
-		# Outward end-cap ticks (same radial start r_arc and same length tick_len as horizontal ticks)
-		for ea in [a_start, a_end]:
-			var ed := Vector2(cos(ea), sin(ea))
-			_over.draw_line(ctr + ed * r_arc, ctr + ed * (r_arc + tick_len), arc_col, 1.6, true)
-
-	# 4. Reference decorations:
-	#    - Screen-fixed horizontal ticks (left & right at 9 & 3 o'clock)
-	_over.draw_line(ctr + Vector2(-r_arc, 0.0), ctr + Vector2(-(r_arc + tick_len), 0.0), sh_col, 3.4, true)
-	_over.draw_line(ctr + Vector2(r_arc, 0.0), ctr + Vector2(r_arc + tick_len, 0.0), sh_col, 3.4, true)
-	_over.draw_line(ctr + Vector2(-r_arc, 0.0), ctr + Vector2(-(r_arc + tick_len), 0.0), arc_col, 1.6, true)
-	_over.draw_line(ctr + Vector2(r_arc, 0.0), ctr + Vector2(r_arc + tick_len, 0.0), arc_col, 1.6, true)
-
-	#    - Screen-fixed nadir (bottom 6 o'clock) outward chevron (vertex right on r_arc)
 	var ch_len: float = 8.5 * sc
 	var ch_half_w: float = 5.0 * sc
 	var bot_tip := ctr + Vector2(0.0, r_arc)
+
+	var has_arc: bool = arc_deg > 0.5
+	var full_arc: bool = arc_deg >= 359.5
+	var half_arc: float = deg_to_rad(arc_deg * 0.5)
+	var a_start: float = nadir_a - half_arc
+	var a_end: float = nadir_a + half_arc
+	var arc_pts: int = maxi(20, int(round(arc_deg / 360.0 * 96.0)))
+
+	var rad := Vector2(cos(nadir_a), sin(nadir_a))
+	var tan_v := Vector2(-rad.y, rad.x)
+	var arc_tip := ctr + rad * r_arc
+	var leg_base := arc_tip - rad * ch_len
+
+	# Pass 1: All shadows
+	_over.draw_line(ctr + Vector2(-r_arc, 0.0), ctr + Vector2(-(r_arc + tick_len), 0.0), sh_col, 3.4, true)
+	_over.draw_line(ctr + Vector2(r_arc, 0.0), ctr + Vector2(r_arc + tick_len, 0.0), sh_col, 3.4, true)
 	_over.draw_line(bot_tip, bot_tip + Vector2(-ch_half_w, ch_len), sh_col, 3.3, true)
 	_over.draw_line(bot_tip, bot_tip + Vector2(ch_half_w, ch_len), sh_col, 3.3, true)
-	_over.draw_line(bot_tip, bot_tip + Vector2(-ch_half_w, ch_len), arc_col, 1.5, true)
-	_over.draw_line(bot_tip, bot_tip + Vector2(ch_half_w, ch_len), arc_col, 1.5, true)
-
-	#    - Arc-center (roll-following nadir) inward chevron (vertex right on r_arc)
 	if arc_deg > 12.0:
-		var rad := Vector2(cos(nadir_a), sin(nadir_a))
-		var tan_v := Vector2(-rad.y, rad.x)
-		var arc_tip := ctr + rad * r_arc
-		var leg_base := arc_tip - rad * ch_len
 		_over.draw_line(arc_tip, leg_base - tan_v * ch_half_w, sh_col, 3.3, true)
 		_over.draw_line(arc_tip, leg_base + tan_v * ch_half_w, sh_col, 3.3, true)
+	if full_arc:
+		_over.draw_arc(ctr, r_arc, 0.0, TAU, 96, sh_col, 3.5, true)
+	elif has_arc:
+		for ea in [a_start, a_end]:
+			var ed := Vector2(cos(ea), sin(ea))
+			_over.draw_line(ctr + ed * r_arc, ctr + ed * (r_arc + tick_len), sh_col, 3.4, true)
+		_over.draw_arc(ctr, r_arc, a_start, a_end, arc_pts, sh_col, 3.5, true)
+
+	# Pass 2: All foreground lines, with the arc body drawn very last
+	_over.draw_line(ctr + Vector2(-r_arc, 0.0), ctr + Vector2(-(r_arc + tick_len), 0.0), arc_col, 1.6, true)
+	_over.draw_line(ctr + Vector2(r_arc, 0.0), ctr + Vector2(r_arc + tick_len, 0.0), arc_col, 1.6, true)
+	_over.draw_line(bot_tip, bot_tip + Vector2(-ch_half_w, ch_len), arc_col, 1.5, true)
+	_over.draw_line(bot_tip, bot_tip + Vector2(ch_half_w, ch_len), arc_col, 1.5, true)
+	if arc_deg > 12.0:
 		_over.draw_line(arc_tip, leg_base - tan_v * ch_half_w, arc_col, 1.5, true)
 		_over.draw_line(arc_tip, leg_base + tan_v * ch_half_w, arc_col, 1.5, true)
+	if has_arc and not full_arc:
+		for ea in [a_start, a_end]:
+			var ed := Vector2(cos(ea), sin(ea))
+			_over.draw_line(ctr + ed * r_arc, ctr + ed * (r_arc + tick_len), arc_col, 1.6, true)
+	if full_arc:
+		_over.draw_arc(ctr, r_arc, 0.0, TAU, 96, arc_col, 1.7, true)
+	elif has_arc:
+		_over.draw_arc(ctr, r_arc, a_start, a_end, arc_pts, arc_col, 1.7, true)
