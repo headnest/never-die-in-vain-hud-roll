@@ -26,7 +26,10 @@ var _saved_ck_apitch: float = 0.0
 var _real_view_pitch_deg: float = 0.0
 var _real_roll_rad: float = 0.0
 var _drawing_fan_reticle: bool = false
+var _aim_a: float = 0.0
 var _assist_a: float = 0.0
+var _far_rng_cache: float = INF
+var _far_rng_t: float = 0.0
 
 func _ensure_lore_script() -> Script:
 	if _hud_lore_scr == null:
@@ -371,25 +374,55 @@ func _rot_pt(center: Vector2, lx: float, ly: float, cos_r: float, sin_r: float) 
 
 func _process(delta):
 	super._process(delta)
-	var target_a: float = _get_assist_target()
-	_assist_a = move_toward(_assist_a, target_a, delta * 7.5)
+	var assist_on: bool = _is_assist_active()
+	var aim_on: float = _get_aim_target(assist_on)
+	_aim_a = move_toward(_aim_a, aim_on, delta * 7.5)
+	_assist_a = move_toward(_assist_a, 1.0 if assist_on else 0.0, delta * 8.5)
 
-func _get_assist_target() -> float:
+	# Refresh long-range laser rangefinder at ~20 Hz when gun convergence is open sky.
+	_far_rng_t += delta
+	if _far_rng_t >= 0.05:
+		_far_rng_t = 0.0
+		_far_rng_cache = INF
+		if weapons != null and bool(weapons.get("_aim_open")):
+			if weapons.has_method("_far_range") and weapons.has_method("aim_from") and weapons.has_method("aim_dir"):
+				var fr = weapons._far_range(weapons.aim_from(), weapons.aim_dir())
+				if fr is float or fr is int:
+					_far_rng_cache = float(fr)
+
+func _is_assist_active() -> bool:
+	if weapons != null and bool(weapons.get("_aim_assisted")):
+		return true
+	return false
+
+func _get_aim_target(assist_on: bool) -> float:
+	if assist_on:
+		return 1.0
 	var a: float = clampf(float(_ret_lock), 0.0, 1.0)
 	if weapons != null:
-		if bool(weapons.get("_aim_assisted")) or bool(weapons.get("_far_beta")):
+		var fb = weapons.get("_far_beta")
+		if fb is Array:
+			for v in fb:
+				if bool(v):
+					a = 1.0
+					break
+		elif bool(fb):
 			a = 1.0
 	return a
 
 func _get_range_text() -> String:
 	if weapons == null:
 		return "---"
-	var rv = weapons.aim_range() if weapons.has_method("aim_range") else weapons.get("_arm_rng")
-	if rv is float or rv is int:
-		var d: float = float(rv)
-		if is_finite(d) and d > 0.5 and d < 99999.0:
-			var km_10: float = floor(d / 100.0 + 0.5) / 10.0
-			return "%.1f" % km_10
+	var d: float = INF
+	if not bool(weapons.get("_aim_open")):
+		var rv = weapons.aim_range() if weapons.has_method("aim_range") else INF
+		if rv is float or rv is int:
+			d = float(rv)
+	else:
+		d = _far_rng_cache
+	if is_finite(d) and d > 0.5 and d < 99999.0:
+		var km_10: float = floor(d / 100.0 + 0.5) / 10.0
+		return "%.1f" % km_10
 	return "---"
 
 func _reticle_mark(c, col, third):
@@ -405,6 +438,9 @@ func _reticle_mark(c, col, third):
 	var ctr: Vector2 = c
 	var base_col: Color = col
 
+	var aim_k: float = clampf(_aim_a, 0.0, 1.0)
+	if base_col.r > 0.65:
+		aim_k = maxf(aim_k, 1.0)
 	var assist_k: float = clampf(_assist_a, 0.0, 1.0)
 	var arc_col: Color = base_col
 	var ink_col: Color = base_col
@@ -417,19 +453,18 @@ func _reticle_mark(c, col, third):
 			arc_col = Color(c_line.r * k, c_line.g * k, c_line.b * k, c_line.a)
 			ink_col = Color(c_ink.r * k, c_ink.g * k, c_ink.b * k, c_ink.a)
 
-	# 1. Center dotless X reticle (constant HUD color; tightens slightly with assist)
-	var x_in: float = lerpf(6.0, 5.0, assist_k) * sc
-	var x_out: float = lerpf(15.5, 13.0, assist_k) * sc
+	# 1. Center dotless X reticle (constant HUD color; tightens slightly on target)
+	var x_in: float = lerpf(6.0, 5.0, aim_k) * sc
+	var x_out: float = lerpf(15.5, 13.0, aim_k) * sc
 	for i in range(4):
 		var a: float = PI * 0.25 + float(i) * PI * 0.5
 		var dir := Vector2(cos(a), sin(a))
 		_over.draw_line(ctr + dir * x_in, ctr + dir * x_out, ink_col, 1.5, true)
 
-	# 1b. Target-assist diamond (◇) fading in to just kiss the inner ends of the X
-	#     At 45 deg, diamond edge distance from center is d_r / sqrt(2), so d_r = x_in * sqrt(2) ~= 7.1*sc.
-	if assist_k > 0.01:
-		var d_r: float = lerpf(11.5, 7.1, assist_k) * sc
-		var d_col := Color(ink_col.r, ink_col.g, ink_col.b, ink_col.a * assist_k)
+	# 1b. On-target diamond (◇) fading in to just kiss the inner ends of the X (d_r = x_in * sqrt(2) ~= 7.1*sc)
+	var d_r: float = lerpf(11.5, 7.1, aim_k) * sc
+	if aim_k > 0.01:
+		var d_col := Color(ink_col.r, ink_col.g, ink_col.b, ink_col.a * aim_k)
 		var pts_d := PackedVector2Array([
 			ctr + Vector2(0.0, -d_r),
 			ctr + Vector2(d_r, 0.0),
@@ -438,6 +473,15 @@ func _reticle_mark(c, col, third):
 			ctr + Vector2(0.0, -d_r),
 		])
 		_over.draw_polyline(pts_d, d_col, 1.4, true)
+
+	# 1c. Target-assist active: extend 4 cardinal lines outward from the diamond vertices (staying inside X outer radius)
+	if assist_k > 0.01:
+		var s_col := Color(ink_col.r, ink_col.g, ink_col.b, ink_col.a * assist_k)
+		var s_len: float = 4.5 * sc * assist_k
+		for i in range(4):
+			var ca: float = float(i) * PI * 0.5
+			var cd := Vector2(cos(ca), sin(ca))
+			_over.draw_line(ctr + cd * d_r, ctr + cd * (d_r + s_len), s_col, 1.4, true)
 
 	# 2. Rangefinder readout centered directly below the X reticle (km, 1 decimal place)
 	var rf_font: Font = _real_ret_font if _real_ret_font != null else _font_over
