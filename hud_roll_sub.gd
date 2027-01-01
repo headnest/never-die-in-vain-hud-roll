@@ -265,9 +265,11 @@ func _hit_marks(c):
 
 	var a: float = clampf(1.0 - best_age / dur_ms, 0.0, 1.0)
 	hit_col.a *= a
+	var sh_hit := Color(0.0, 0.0, 0.0, 0.55 * a)
 	var h: float = _over.size.y if _over.size.y > 0.0 else 720.0
 	var sc: float = h / 720.0
 	# Thin ○ circle cleanly inside the ◇ diamond (diamond inradius is 5.0*sc)
+	_over.draw_arc(c, 3.2 * sc, 0.0, TAU, 32, sh_hit, 2.4, true)
 	_over.draw_arc(c, 3.2 * sc, 0.0, TAU, 32, hit_col, 1.0, true)
 
 func _proj(at, raw = false):
@@ -349,18 +351,23 @@ func _draw_lore_pitch_ladder(f: Font, w: float, h: float, pitch_deg: float, roll
 		var alpha_k: float = clampf((t_half - absf(dy)) / 24.0, 0.0, 1.0)
 		var l_col := Color(base_line.r, base_line.g, base_line.b, base_line.a * alpha_k)
 		var i_col := Color(base_ink.r, base_ink.g, base_ink.b, base_ink.a * alpha_k)
+		var sh_col := Color(0.0, 0.0, 0.0, 0.55 * alpha_k)
 
 		if deg == 0:
 			var h_col := Color(l_col.r, l_col.g, l_col.b, l_col.a * 0.78)
+			var h_sh := Color(0.0, 0.0, 0.0, 0.45 * alpha_k)
 			for side in [-1.0, 1.0]:
 				var p0 := _rot_pt(center, side * x_in0, dy, cos_r, sin_r)
 				var p1 := _rot_pt(center, side * x_out0, dy, cos_r, sin_r)
+				_draw_line_outside_circle(p0, p1, h_sh, 3.4, cull_c, cull_r)
 				_draw_line_outside_circle(p0, p1, h_col, 1.6, cull_c, cull_r)
 		elif deg > 0:
 			for side in [-1.0, 1.0]:
 				var p0 := _rot_pt(center, side * x_in, dy, cos_r, sin_r)
 				var p1 := _rot_pt(center, side * x_out, dy, cos_r, sin_r)
 				var pt := _rot_pt(center, side * x_in, dy + tick_h, cos_r, sin_r)
+				_draw_line_outside_circle(p0, p1, sh_col, 3.3, cull_c, cull_r)
+				_draw_line_outside_circle(p0, pt, sh_col, 3.2, cull_c, cull_r)
 				_draw_line_outside_circle(p0, p1, l_col, 1.5, cull_c, cull_r)
 				_draw_line_outside_circle(p0, pt, l_col, 1.4, cull_c, cull_r)
 		else:
@@ -373,15 +380,18 @@ func _draw_lore_pitch_ladder(f: Font, w: float, h: float, pitch_deg: float, roll
 					var d1: float = d0 + seg_w * 0.6
 					var p0 := _rot_pt(center, side * d0, dy, cos_r, sin_r)
 					var p1 := _rot_pt(center, side * d1, dy, cos_r, sin_r)
+					_draw_line_outside_circle(p0, p1, sh_col, 3.3, cull_c, cull_r)
 					_draw_line_outside_circle(p0, p1, l_col, 1.5, cull_c, cull_r)
 				var pi0 := _rot_pt(center, side * x_in, dy, cos_r, sin_r)
 				var pit := _rot_pt(center, side * x_in, dy - tick_h, cos_r, sin_r)
+				_draw_line_outside_circle(pi0, pit, sh_col, 3.2, cull_c, cull_r)
 				_draw_line_outside_circle(pi0, pit, l_col, 1.4, cull_c, cull_r)
 
 		if deg != 0 and f != null:
 			var lbl := str(deg)
 			var lp := _rot_pt(center, x_out + 8.0, dy, cos_r, sin_r) + Vector2(0.0, float(fs) * 0.35)
 			if lp.distance_to(cull_c) > cull_r + 2.0 and lp.x > center.x - t_dx + 14.0 and lp.x < center.x + t_dx - 28.0:
+				_over.draw_string(f, lp + Vector2(1.0, 1.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, sh_col)
 				_over.draw_string(f, lp, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, i_col)
 
 func _rot_pt(center: Vector2, lx: float, ly: float, cos_r: float, sin_r: float) -> Vector2:
@@ -510,9 +520,15 @@ func _reticle_mark(c, col, third):
 			arc_col = Color(c_line.r * k, c_line.g * k, c_line.b * k, c_line.a)
 			ink_col = Color(c_ink.r * k, c_ink.g * k, c_ink.b * k, c_ink.a)
 
+	var sh_col := Color(0.0, 0.0, 0.0, 0.55)
+
 	# 1. Center dotless X reticle (constant HUD color; tightens slightly on target)
 	var x_in: float = lerpf(6.0, 5.0, aim_k) * sc
 	var x_out: float = lerpf(15.5, 13.0, aim_k) * sc
+	for i in range(4):
+		var a: float = PI * 0.25 + float(i) * PI * 0.5
+		var dir := Vector2(cos(a), sin(a))
+		_over.draw_line(ctr + dir * x_in, ctr + dir * x_out, sh_col, 3.3, true)
 	for i in range(4):
 		var a: float = PI * 0.25 + float(i) * PI * 0.5
 		var dir := Vector2(cos(a), sin(a))
@@ -521,6 +537,7 @@ func _reticle_mark(c, col, third):
 	# 1b. On-target diamond (◇) fading in to just kiss the inner ends of the X (d_r = x_in * sqrt(2) ~= 7.1*sc)
 	var d_r: float = lerpf(11.5, 7.1, aim_k) * sc
 	if aim_k > 0.01:
+		var d_sh := Color(0.0, 0.0, 0.0, 0.55 * aim_k)
 		var d_col := Color(ink_col.r, ink_col.g, ink_col.b, ink_col.a * aim_k)
 		var pts_d := PackedVector2Array([
 			ctr + Vector2(0.0, -d_r),
@@ -529,12 +546,18 @@ func _reticle_mark(c, col, third):
 			ctr + Vector2(-d_r, 0.0),
 			ctr + Vector2(0.0, -d_r),
 		])
+		_over.draw_polyline(pts_d, d_sh, 3.2, true)
 		_over.draw_polyline(pts_d, d_col, 1.4, true)
 
 	# 1c. Target-assist active: extend 4 cardinal lines outward from the diamond vertices (staying inside X outer radius)
 	if assist_k > 0.01:
+		var s_sh := Color(0.0, 0.0, 0.0, 0.55 * assist_k)
 		var s_col := Color(ink_col.r, ink_col.g, ink_col.b, ink_col.a * assist_k)
 		var s_len: float = 4.5 * sc * assist_k
+		for i in range(4):
+			var ca: float = float(i) * PI * 0.5
+			var cd := Vector2(cos(ca), sin(ca))
+			_over.draw_line(ctr + cd * d_r, ctr + cd * (d_r + s_len), s_sh, 3.2, true)
 		for i in range(4):
 			var ca: float = float(i) * PI * 0.5
 			var cd := Vector2(cos(ca), sin(ca))
@@ -547,6 +570,7 @@ func _reticle_mark(c, col, third):
 		var rf_txt: String = _get_range_text()
 		var rf_w: float = 120.0 * sc
 		var rf_pos := Vector2(ctr.x - rf_w * 0.5, ctr.y + 34.0 * sc)
+		_over.draw_string(rf_font, rf_pos + Vector2(1.0, 1.0), rf_txt, HORIZONTAL_ALIGNMENT_CENTER, rf_w, rf_fs, sh_col)
 		_over.draw_string(rf_font, rf_pos, rf_txt, HORIZONTAL_ALIGNMENT_CENTER, rf_w, rf_fs, ink_col)
 
 	# 3. Attitude Awareness Arc (1.5x radius = 96*sc, view pitch + TSF roll):
@@ -559,12 +583,17 @@ func _reticle_mark(c, col, third):
 	var nadir_a: float = PI * 0.5 + roll_rad
 
 	if arc_deg >= 359.5:
+		_over.draw_arc(ctr, r_arc, 0.0, TAU, 96, sh_col, 3.5, true)
 		_over.draw_arc(ctr, r_arc, 0.0, TAU, 96, arc_col, 1.7, true)
 	elif arc_deg > 0.5:
 		var half_arc: float = deg_to_rad(arc_deg * 0.5)
 		var a_start: float = nadir_a - half_arc
 		var a_end: float = nadir_a + half_arc
 		var pts: int = maxi(20, int(round(arc_deg / 360.0 * 96.0)))
+		_over.draw_arc(ctr, r_arc, a_start, a_end, pts, sh_col, 3.5, true)
+		for ea in [a_start, a_end]:
+			var ed := Vector2(cos(ea), sin(ea))
+			_over.draw_line(ctr + ed * r_arc, ctr + ed * (r_arc + tick_len), sh_col, 3.4, true)
 		_over.draw_arc(ctr, r_arc, a_start, a_end, pts, arc_col, 1.7, true)
 
 		# Outward end-cap ticks (same radial start r_arc and same length tick_len as horizontal ticks)
@@ -574,6 +603,8 @@ func _reticle_mark(c, col, third):
 
 	# 4. Reference decorations:
 	#    - Screen-fixed horizontal ticks (left & right at 9 & 3 o'clock)
+	_over.draw_line(ctr + Vector2(-r_arc, 0.0), ctr + Vector2(-(r_arc + tick_len), 0.0), sh_col, 3.4, true)
+	_over.draw_line(ctr + Vector2(r_arc, 0.0), ctr + Vector2(r_arc + tick_len, 0.0), sh_col, 3.4, true)
 	_over.draw_line(ctr + Vector2(-r_arc, 0.0), ctr + Vector2(-(r_arc + tick_len), 0.0), arc_col, 1.6, true)
 	_over.draw_line(ctr + Vector2(r_arc, 0.0), ctr + Vector2(r_arc + tick_len, 0.0), arc_col, 1.6, true)
 
@@ -581,6 +612,8 @@ func _reticle_mark(c, col, third):
 	var ch_len: float = 8.5 * sc
 	var ch_half_w: float = 5.0 * sc
 	var bot_tip := ctr + Vector2(0.0, r_arc)
+	_over.draw_line(bot_tip, bot_tip + Vector2(-ch_half_w, ch_len), sh_col, 3.3, true)
+	_over.draw_line(bot_tip, bot_tip + Vector2(ch_half_w, ch_len), sh_col, 3.3, true)
 	_over.draw_line(bot_tip, bot_tip + Vector2(-ch_half_w, ch_len), arc_col, 1.5, true)
 	_over.draw_line(bot_tip, bot_tip + Vector2(ch_half_w, ch_len), arc_col, 1.5, true)
 
@@ -590,5 +623,7 @@ func _reticle_mark(c, col, third):
 		var tan_v := Vector2(-rad.y, rad.x)
 		var arc_tip := ctr + rad * r_arc
 		var leg_base := arc_tip - rad * ch_len
+		_over.draw_line(arc_tip, leg_base - tan_v * ch_half_w, sh_col, 3.3, true)
+		_over.draw_line(arc_tip, leg_base + tan_v * ch_half_w, sh_col, 3.3, true)
 		_over.draw_line(arc_tip, leg_base - tan_v * ch_half_w, arc_col, 1.5, true)
 		_over.draw_line(arc_tip, leg_base + tan_v * ch_half_w, arc_col, 1.5, true)
