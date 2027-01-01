@@ -32,13 +32,7 @@ var _far_rng_cache: float = INF
 var _far_rng_t: float = 0.0
 var _prev_kills: int = -1
 var _kill_hit_ms: int = -1000000
-var _last_my_shot_ms: int = -1000000
-var _prev_pull_rounds: int = -1
-var _prev_pyl_rounds: int = -1
-var _prev_wht_src_ms: int = -1000000
-var _prev_org_src_ms: int = -1000000
-var _my_wht_ms: int = -1000000
-var _my_org_ms: int = -1000000
+var _swarm_ref: Node = null
 
 func _ensure_lore_script() -> Script:
 	if _hud_lore_scr == null:
@@ -224,24 +218,30 @@ func _hit_marks(c):
 	var best_age: float = dur_ms + 1.0
 	var hit_col := Color(1.0, 1.0, 1.0, 0.0)
 
-	# Priority: Red (player kill only) > Orange (weak-spot / AP hit) > White (ricochet / armor hit)
-	var age_red: float = float(now_ms - _kill_hit_ms)
-	var age_org: float = float(now_ms - _my_org_ms)
-	var age_wht: float = float(now_ms - _my_wht_ms)
-	if age_red >= 0.0 and age_red < dur_ms:
-		best_age = age_red
+	# Use the exact same Main.swarm hit flags as vanilla _hit_marks,
+	# except Red is strictly gated on actual player kill count increment (no corpse-shot flashes).
+	var age_kill: float = float(now_ms - _kill_hit_ms)
+	if age_kill >= 0.0 and age_kill < dur_ms:
+		best_age = age_kill
 		hit_col = Color(1.0, 0.22, 0.18, 1.0)
-	elif age_org >= 0.0 and age_org < dur_ms:
-		best_age = age_org
-		hit_col = Color(1.0, 0.62, 0.18, 1.0)
-	elif age_wht >= 0.0 and age_wht < dur_ms:
-		best_age = age_wht
-		hit_col = Color(1.0, 1.0, 1.0, 1.0)
-	else:
+	elif _swarm_ref != null:
+		var hit_ms_v = _swarm_ref.get("mark_hit_ms")
+		if hit_ms_v is int or hit_ms_v is float:
+			var age_hit: float = float(now_ms - int(hit_ms_v))
+			if age_hit >= 0.0 and age_hit < dur_ms:
+				best_age = age_hit
+				if bool(_swarm_ref.get("mark_weak")):
+					hit_col = Color(1.0, 0.62, 0.18, 1.0)
+				elif bool(_swarm_ref.get("mark_glance")):
+					hit_col = Color(0.85, 0.9, 0.95, 0.78)
+				else:
+					hit_col = Color(1.0, 1.0, 1.0, 1.0)
+
+	if best_age > dur_ms:
 		return
 
 	var a: float = clampf(1.0 - best_age / dur_ms, 0.0, 1.0)
-	hit_col.a = a
+	hit_col.a *= a
 	var h: float = _over.size.y if _over.size.y > 0.0 else 720.0
 	var sc: float = h / 720.0
 	# Thin ○ circle cleanly inside the ◇ diamond (diamond inradius is 5.0*sc)
@@ -419,52 +419,16 @@ func _process(delta):
 	super._process(delta)
 	var now_ms: int = Time.get_ticks_msec()
 
-	# Track player's own kill count strictly (never triggers on corpse shots or wingman kills).
+	# Track player's own kill count strictly (excludes corpse shots and wingman kills).
 	var cur_kills: int = int(kills)
 	if _prev_kills >= 0 and cur_kills > _prev_kills:
 		_kill_hit_ms = now_ms
 	_prev_kills = cur_kills
 
-	# Track when the player themselves fired (arm guns or pintles) so wingman hits are ignored.
-	if weapons != null:
-		var fired_now: bool = bool(weapons.get("_trig_was")) or bool(weapons.get("_pyl_was"))
-		var pr_v = weapons.get("_pull_rounds")
-		if pr_v is int:
-			if _prev_pull_rounds >= 0 and pr_v != _prev_pull_rounds:
-				fired_now = true
-			_prev_pull_rounds = pr_v
-		var py_v = weapons.get("_pyl_rounds")
-		if py_v is int:
-			if _prev_pyl_rounds >= 0 and py_v != _prev_pyl_rounds:
-				fired_now = true
-			_prev_pyl_rounds = py_v
-		if fired_now:
-			_last_my_shot_ms = now_ms
-
-		var my_fire_window: bool = (now_ms - _last_my_shot_ms) <= 1500
-		var org_src: int = -1000000
-		var wk_v = weapons.get("_weak_ms")
-		if wk_v is int or wk_v is float:
-			org_src = maxi(org_src, int(wk_v))
-		var ap_v = weapons.get("_ap_hit_ms")
-		if ap_v is int or ap_v is float:
-			org_src = maxi(org_src, int(ap_v))
-		if org_src != _prev_org_src_ms:
-			if _prev_org_src_ms > -1000000 and my_fire_window and (now_ms - org_src) < 250:
-				_my_org_ms = now_ms
-			_prev_org_src_ms = org_src
-
-		var wht_src: int = -1000000
-		var rc_v = weapons.get("_ric_ms")
-		if rc_v is int or rc_v is float:
-			wht_src = maxi(wht_src, int(rc_v))
-		var cl_v = weapons.get("_clang_ms")
-		if cl_v is int or cl_v is float:
-			wht_src = maxi(wht_src, int(cl_v))
-		if wht_src != _prev_wht_src_ms:
-			if _prev_wht_src_ms > -1000000 and my_fire_window and (now_ms - wht_src) < 250:
-				_my_wht_ms = now_ms
-			_prev_wht_src_ms = wht_src
+	if _swarm_ref == null:
+		var main := get_tree().root.get_node_or_null("Main")
+		if main != null and main.get("swarm") != null:
+			_swarm_ref = main.get("swarm")
 
 	var assist_on: bool = _is_assist_active()
 	var aim_on: float = _get_aim_target(assist_on)
