@@ -30,6 +30,8 @@ var _aim_a: float = 0.0
 var _assist_a: float = 0.0
 var _far_rng_cache: float = INF
 var _far_rng_t: float = 0.0
+var _prev_kills: int = -1
+var _kill_hit_ms: int = -1000000
 
 func _ensure_lore_script() -> Script:
 	if _hud_lore_scr == null:
@@ -204,6 +206,57 @@ func _jam_pips(f, c, w, h):
 	var use_f = _real_ret_font if _real_ret_font != null else f
 	super._jam_pips(use_f, c, w, h)
 
+func _hit_marks(c):
+	if not (bool(lore) or bool(fan) or _drawing_fan_reticle) or _over == null:
+		super._hit_marks(c)
+		return
+
+	var now_ms: int = Time.get_ticks_msec()
+	var dur_ms: float = 220.0
+	var red_ms: int = _kill_hit_ms
+	var org_ms: int = -1000000
+	var wht_ms: int = -1000000
+
+	if weapons != null:
+		var ap_v = weapons.get("_ap_hit_ms")
+		if ap_v is int or ap_v is float:
+			red_ms = maxi(red_ms, int(ap_v))
+		var wk_v = weapons.get("_weak_ms")
+		if wk_v is int or wk_v is float:
+			org_ms = maxi(org_ms, int(wk_v))
+		var rc_v = weapons.get("_ric_ms")
+		if rc_v is int or rc_v is float:
+			wht_ms = maxi(wht_ms, int(rc_v))
+		var cl_v = weapons.get("_clang_ms")
+		if cl_v is int or cl_v is float:
+			wht_ms = maxi(wht_ms, int(cl_v))
+
+	var best_age: float = dur_ms + 1.0
+	var hit_col := Color(1.0, 1.0, 1.0, 0.0)
+
+	# Priority: Red (kill / AP) > Orange (weak-spot) > White (ricochet / armor hit)
+	var age_red: float = float(now_ms - red_ms)
+	var age_org: float = float(now_ms - org_ms)
+	var age_wht: float = float(now_ms - wht_ms)
+	if age_red >= 0.0 and age_red < dur_ms:
+		best_age = age_red
+		hit_col = Color(1.0, 0.22, 0.18, 1.0)
+	elif age_org >= 0.0 and age_org < dur_ms:
+		best_age = age_org
+		hit_col = Color(1.0, 0.62, 0.18, 1.0)
+	elif age_wht >= 0.0 and age_wht < dur_ms:
+		best_age = age_wht
+		hit_col = Color(1.0, 1.0, 1.0, 1.0)
+	else:
+		return
+
+	var a: float = clampf(1.0 - best_age / dur_ms, 0.0, 1.0)
+	hit_col.a = a
+	var h: float = _over.size.y if _over.size.y > 0.0 else 720.0
+	var sc: float = h / 720.0
+	# Thin ○ circle cleanly inside the ◇ diamond (diamond inradius is 5.0*sc)
+	_over.draw_arc(c, 3.2 * sc, 0.0, TAU, 32, hit_col, 1.0, true)
+
 func _fp_marker(w, h):
 	var s: bool = _spoof_active
 	_restore_spoof()
@@ -374,6 +427,11 @@ func _rot_pt(center: Vector2, lx: float, ly: float, cos_r: float, sin_r: float) 
 
 func _process(delta):
 	super._process(delta)
+	var cur_kills: int = int(kills)
+	if _prev_kills >= 0 and cur_kills > _prev_kills:
+		_kill_hit_ms = Time.get_ticks_msec()
+	_prev_kills = cur_kills
+
 	var assist_on: bool = _is_assist_active()
 	var aim_on: float = _get_aim_target(assist_on)
 	_aim_a = move_toward(_aim_a, aim_on, delta * 7.5)
@@ -520,18 +578,18 @@ func _reticle_mark(c, col, third):
 	_over.draw_line(ctr + Vector2(-r_arc, 0.0), ctr + Vector2(-(r_arc + tick_len), 0.0), arc_col, 1.6, true)
 	_over.draw_line(ctr + Vector2(r_arc, 0.0), ctr + Vector2(r_arc + tick_len, 0.0), arc_col, 1.6, true)
 
-	#    - Screen-fixed nadir (bottom 6 o'clock) outward chevron
+	#    - Screen-fixed nadir (bottom 6 o'clock) outward chevron (vertex right on r_arc)
 	var ch_len: float = 8.5 * sc
 	var ch_half_w: float = 5.0 * sc
-	var bot_tip := ctr + Vector2(0.0, r_arc + 1.5 * sc)
+	var bot_tip := ctr + Vector2(0.0, r_arc)
 	_over.draw_line(bot_tip, bot_tip + Vector2(-ch_half_w, ch_len), arc_col, 1.5, true)
 	_over.draw_line(bot_tip, bot_tip + Vector2(ch_half_w, ch_len), arc_col, 1.5, true)
 
-	#    - Arc-center (roll-following nadir) inward chevron
+	#    - Arc-center (roll-following nadir) inward chevron (vertex right on r_arc)
 	if arc_deg > 12.0:
 		var rad := Vector2(cos(nadir_a), sin(nadir_a))
 		var tan_v := Vector2(-rad.y, rad.x)
-		var arc_tip := ctr + rad * (r_arc - 1.5 * sc)
+		var arc_tip := ctr + rad * r_arc
 		var leg_base := arc_tip - rad * ch_len
 		_over.draw_line(arc_tip, leg_base - tan_v * ch_half_w, arc_col, 1.5, true)
 		_over.draw_line(arc_tip, leg_base + tan_v * ch_half_w, arc_col, 1.5, true)
