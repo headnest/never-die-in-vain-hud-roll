@@ -183,16 +183,12 @@ func _draw_static(part):
 func _draw_over():
 	if _is_flight_hud_ready():
 		_sample_attitude()
-	var is_lore_active: bool = bool(lore) and _is_flight_hud_ready()
-	if is_lore_active:
-		_apply_spoof()
+	# Never spoof world_cam during _draw_over(): static helpers like HudTsf.draw
+	# (red HVT / green friendly / orange BETA brackets) and HudObjectives.marks
+	# read world_cam directly. Vanilla LORE pitch ladder is suppressed in _draw_static(0).
 	super._draw_over()
-	_restore_spoof()
 
 func _reticle(f, w, h):
-	var was_spoofed: bool = _spoof_active
-	_restore_spoof()
-
 	var is_lore_active: bool = bool(lore) and _is_flight_hud_ready()
 	if is_lore_active:
 		_draw_lore_pitch_ladder(f, float(w), float(h), _real_view_pitch_deg, _real_roll_rad)
@@ -211,9 +207,6 @@ func _reticle(f, w, h):
 		_real_ret_font = null
 	else:
 		super._reticle(f, w, h)
-
-	if was_spoofed or is_lore_active:
-		_apply_spoof()
 
 func _jam_pips(f, c, w, h):
 	var use_f = _real_ret_font if _real_ret_font != null else f
@@ -278,132 +271,6 @@ func _proj(at, raw = false):
 	if s:
 		_apply_spoof()
 	return res
-
-func _priority_targets(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._priority_targets(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _safe_tags(f, w, h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._safe_tags(f, w, h, blink)
-	if s:
-		_apply_spoof()
-
-func _wp_spot(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._wp_spot(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _wp_near_chip(f, w, h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._wp_near_chip(f, w, h, blink)
-	if s:
-		_apply_spoof()
-
-func _marker_flash(f, w, h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._marker_flash(f, w, h, blink)
-	if s:
-		_apply_spoof()
-
-func _plan_labels(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._plan_labels(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _d_warn_draw(f, w, h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._d_warn_draw(f, w, h, blink)
-	if s:
-		_apply_spoof()
-
-func _laser_box(f, w, h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._laser_box(f, w, h, blink)
-	if s:
-		_apply_spoof()
-
-func _laser_box_at(f, w, _h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._laser_box_at(f, w, _h, blink)
-	if s:
-		_apply_spoof()
-
-func _bomb_warning(f, w, h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._bomb_warning(f, w, h, blink)
-	if s:
-		_apply_spoof()
-
-func _fp_marker(w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._fp_marker(w, h)
-	if s:
-		_apply_spoof()
-
-func _waypoint(f, w, h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._waypoint(f, w, h, blink)
-	if s:
-		_apply_spoof()
-
-func _wing_marks(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._wing_marks(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _laser_arrow(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._laser_arrow(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _supply_arrow(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._supply_arrow(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _line_marks(f, w, h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._line_marks(f, w, h, blink)
-	if s:
-		_apply_spoof()
-
-func _clinger_marks(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._clinger_marks(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _iff_tag(f):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._iff_tag(f)
-	if s:
-		_apply_spoof()
 
 func _draw_line_outside_circle(p0: Vector2, p1: Vector2, col: Color, width: float, cc: Vector2, cr: float) -> void:
 	var d: Vector2 = p1 - p0
