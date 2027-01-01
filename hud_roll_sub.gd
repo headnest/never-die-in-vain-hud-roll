@@ -270,6 +270,84 @@ func _hit_marks(c):
 	# Thin ○ circle cleanly inside the ◇ diamond (diamond inradius is 5.0*sc)
 	_over.draw_arc(c, 3.2 * sc, 0.0, TAU, 32, hit_col, 1.0, true)
 
+func _proj(at, raw = false):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	var res = super._proj(at, raw)
+	if s:
+		_apply_spoof()
+	return res
+
+func _priority_targets(f, w, h):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	super._priority_targets(f, w, h)
+	if s:
+		_apply_spoof()
+
+func _safe_tags(f, w, h, blink):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	super._safe_tags(f, w, h, blink)
+	if s:
+		_apply_spoof()
+
+func _wp_spot(f, w, h):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	super._wp_spot(f, w, h)
+	if s:
+		_apply_spoof()
+
+func _wp_near_chip(f, w, h, blink):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	super._wp_near_chip(f, w, h, blink)
+	if s:
+		_apply_spoof()
+
+func _marker_flash(f, w, h, blink):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	super._marker_flash(f, w, h, blink)
+	if s:
+		_apply_spoof()
+
+func _plan_labels(f, w, h):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	super._plan_labels(f, w, h)
+	if s:
+		_apply_spoof()
+
+func _d_warn_draw(f, w, h, blink):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	super._d_warn_draw(f, w, h, blink)
+	if s:
+		_apply_spoof()
+
+func _laser_box(f, w, h, blink):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	super._laser_box(f, w, h, blink)
+	if s:
+		_apply_spoof()
+
+func _laser_box_at(f, w, _h, blink):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	super._laser_box_at(f, w, _h, blink)
+	if s:
+		_apply_spoof()
+
+func _bomb_warning(f, w, h, blink):
+	var s: bool = _spoof_active
+	_restore_spoof()
+	super._bomb_warning(f, w, h, blink)
+	if s:
+		_apply_spoof()
+
 func _fp_marker(w, h):
 	var s: bool = _spoof_active
 	_restore_spoof()
