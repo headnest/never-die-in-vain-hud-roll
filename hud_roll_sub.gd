@@ -31,9 +31,13 @@ var _assist_a: float = 0.0
 var _far_rng_cache: float = INF
 var _far_rng_t: float = 0.0
 var _prev_my_kills: int = -1
+var _prev_fort_kills: int = -1
 var _kill_hit_ms: int = -1000000
 var _main_ref: Node = null
 var _swarm_ref: Node = null
+var _zoom_ref: Node = null
+var _was_zoom_active: bool = false
+var _ret_col_hot: bool = false
 
 func _ensure_lore_script() -> Script:
 	if _hud_lore_scr == null:
@@ -55,7 +59,13 @@ func _is_flight_hud_ready() -> bool:
 	return true
 
 func _get_screen_fov() -> float:
-	var main := get_tree().root.get_node_or_null("Main")
+	var main := _main_ref if _main_ref != null else get_tree().root.get_node_or_null("Main")
+	if main != null:
+		var z = _zoom_ref if _zoom_ref != null else main.get("zoom")
+		if z != null and bool(z.get("scope_on")):
+			var zcam = z.get("cam")
+			if zcam != null and zcam is Camera3D:
+				return clampf(float(zcam.fov), 1.0, 140.0)
 	var is_chase: bool = main != null and bool(main.get("chase"))
 	if not is_chase and cockpit != null:
 		var pcam = cockpit.get("pilot_cam")
@@ -242,9 +252,11 @@ func _hit_marks(c):
 			if age_hit >= 0.0 and age_hit < dur_ms:
 				best_age = age_hit
 				if bool(_swarm_ref.get("mark_weak")):
-					hit_col = Color(1.0, 0.62, 0.18, 1.0)
+					# Weakspot hit: slightly greener blue-green than LORE HUD INK (0.44, 1.0, 0.95)
+					hit_col = Color(0.18, 1.0, 0.68, 1.0)
 				elif bool(_swarm_ref.get("mark_glance")):
-					hit_col = Color(0.85, 0.9, 0.95, 0.78)
+					# Ricochet / glance: orange
+					hit_col = Color(1.0, 0.62, 0.18, 1.0)
 				else:
 					hit_col = Color(1.0, 1.0, 1.0, 1.0)
 
@@ -434,8 +446,22 @@ func _process(delta):
 		_main_ref = get_tree().root.get_node_or_null("Main")
 	if _swarm_ref == null and _main_ref != null and _main_ref.get("swarm") != null:
 		_swarm_ref = _main_ref.get("swarm")
+	if _zoom_ref == null and _main_ref != null and _main_ref.get("zoom") != null:
+		_zoom_ref = _main_ref.get("zoom")
 
-	# Track player-only kill count (Main._my_kills_seen; NOT hud.kills which is shared with wingmen).
+	# Detect optical zoom enter/exit transitions so cached range / aim state never leaks across zoom exit.
+	var zoom_active: bool = false
+	if _zoom_ref != null:
+		zoom_active = bool(_zoom_ref.get("scope_on")) or bool(_zoom_ref.get("shown"))
+		if not zoom_active and _zoom_ref.has_method("aiming"):
+			zoom_active = bool(_zoom_ref.aiming())
+	if zoom_active != _was_zoom_active:
+		_was_zoom_active = zoom_active
+		_far_rng_cache = INF
+		_far_rng_t = 0.05
+		_ret_col_hot = false
+
+	# Track player-only kill counts (Main._my_kills_seen + Main.fort_kills; NOT hud.kills which is shared with wingmen).
 	if _main_ref != null:
 		var mk_v = _main_ref.get("_my_kills_seen")
 		if mk_v is int or mk_v is float:
@@ -443,9 +469,15 @@ func _process(delta):
 			if _prev_my_kills >= 0 and cur_my_kills > _prev_my_kills:
 				_kill_hit_ms = now_ms
 			_prev_my_kills = cur_my_kills
+		var fk_v = _main_ref.get("fort_kills")
+		if fk_v is int or fk_v is float:
+			var cur_fort_kills: int = int(fk_v)
+			if _prev_fort_kills >= 0 and cur_fort_kills > _prev_fort_kills:
+				_kill_hit_ms = now_ms
+			_prev_fort_kills = cur_fort_kills
 
 	var assist_on: bool = _is_assist_active()
-	var aim_on: float = _get_aim_target(assist_on)
+	var aim_on: float = _get_aim_target(assist_on, now_ms)
 	_aim_a = move_toward(_aim_a, aim_on, delta * 7.5)
 	_assist_a = move_toward(_assist_a, 1.0 if assist_on else 0.0, delta * 8.5)
 
@@ -465,19 +497,23 @@ func _is_assist_active() -> bool:
 		return true
 	return false
 
-func _get_aim_target(assist_on: bool) -> float:
-	if assist_on:
+func _get_aim_target(assist_on: bool, now_ms: int) -> float:
+	if assist_on or _ret_col_hot:
 		return 1.0
 	var a: float = clampf(float(_ret_lock), 0.0, 1.0)
 	if weapons != null:
-		var fb = weapons.get("_far_beta")
-		if fb is Array:
-			for v in fb:
-				if bool(v):
-					a = 1.0
-					break
-		elif bool(fb):
-			a = 1.0
+		# Only trust _far_beta when _far_at is fresh (prevents stale true flags after exiting optical zoom).
+		var far_at_v = weapons.get("_far_at")
+		var far_fresh: bool = (far_at_v is int or far_at_v is float) and absf(float(now_ms - int(far_at_v))) < 350.0
+		if far_fresh:
+			var fb = weapons.get("_far_beta")
+			if fb is Array:
+				for v in fb:
+					if bool(v):
+						a = 1.0
+						break
+			elif bool(fb):
+				a = 1.0
 	return a
 
 func _get_range_text() -> String:
@@ -508,9 +544,8 @@ func _reticle_mark(c, col, third):
 	var ctr: Vector2 = c
 	var base_col: Color = col
 
+	_ret_col_hot = base_col.r > 0.65
 	var aim_k: float = clampf(_aim_a, 0.0, 1.0)
-	if base_col.r > 0.65:
-		aim_k = maxf(aim_k, 1.0)
 	var assist_k: float = clampf(_assist_a, 0.0, 1.0)
 	var arc_col: Color = base_col
 	var ink_col: Color = base_col
