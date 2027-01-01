@@ -439,9 +439,11 @@ func _process(delta):
 			_prev_fort_kills = cur_fort_kills
 
 	var assist_on: bool = _is_assist_active()
-	var aim_on: float = _get_aim_target(assist_on, now_ms)
+	var direct_on: bool = _is_direct_aim(assist_on, now_ms)
+	var aim_on: float = 1.0 if (assist_on or direct_on or _ret_col_hot) else clampf(float(_ret_lock), 0.0, 1.0)
 	_aim_a = move_toward(_aim_a, aim_on, delta * 7.5)
-	_assist_a = move_toward(_assist_a, 1.0 if assist_on else 0.0, delta * 8.5)
+	# 4 cardinal cross lines show on dead-center direct aim; assist-only shows ◇ alone.
+	_assist_a = move_toward(_assist_a, 1.0 if direct_on else 0.0, delta * 8.5)
 
 	# Refresh long-range laser rangefinder at ~20 Hz when gun convergence is open sky.
 	_far_rng_t += delta
@@ -459,28 +461,25 @@ func _is_assist_active() -> bool:
 		return true
 	return false
 
-func _get_aim_target(assist_on: bool, now_ms: int) -> float:
-	if assist_on or _ret_col_hot:
-		return 1.0
-	var a: float = clampf(float(_ret_lock), 0.0, 1.0)
-	if weapons != null:
-		# Direct aim-ray hit on a BETA / Fort-class without needing target assist:
-		# weapons._find_aim_point sets _aim_open=false and _aim_ground=false on direct target hit.
-		if not bool(weapons.get("_aim_open")) and not bool(weapons.get("_aim_ground")):
-			return 1.0
-		# Only trust _far_beta when _far_at is fresh (prevents stale true flags after exiting optical zoom).
-		var far_at_v = weapons.get("_far_at")
-		var far_fresh: bool = (far_at_v is int or far_at_v is float) and absf(float(now_ms - int(far_at_v))) < 1200.0
-		if far_fresh:
-			var fb = weapons.get("_far_beta")
-			if fb is Array:
-				for v in fb:
-					if bool(v):
-						a = 1.0
-						break
-			elif bool(fb):
-				a = 1.0
-	return a
+func _is_direct_aim(assist_on: bool, now_ms: int) -> bool:
+	if assist_on or weapons == null:
+		return false
+	# Direct aim-ray hit on a BETA / Fort-class without needing target assist:
+	# weapons._find_aim_point sets _aim_open=false and _aim_ground=false on direct target hit.
+	if not bool(weapons.get("_aim_open")) and not bool(weapons.get("_aim_ground")):
+		return true
+	# Far BETA (> convergence range) when _far_at is fresh (prevents stale true flags after exiting optical zoom).
+	var far_at_v = weapons.get("_far_at")
+	var far_fresh: bool = (far_at_v is int or far_at_v is float) and absf(float(now_ms - int(far_at_v))) < 1200.0
+	if far_fresh:
+		var fb = weapons.get("_far_beta")
+		if fb is Array:
+			for v in fb:
+				if bool(v):
+					return true
+		elif bool(fb):
+			return true
+	return false
 
 func _get_range_text() -> String:
 	if weapons == null:
