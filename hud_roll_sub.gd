@@ -118,18 +118,19 @@ func _apply_spoof() -> void:
 	if Vector2(fwd.x, fwd.z).length_squared() > 1e-6:
 		yaw = atan2(-fwd.x, -fwd.z)
 
-	var zenith_b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, deg_to_rad(89.3))
+	var zenith_b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, deg_to_rad(89.9))
+	var spoof_pitch_rad: float = deg_to_rad(120.0)
 
 	_spoof_active = true
 	world_cam.fov = 1.0
 	world_cam.global_transform = Transform3D(zenith_b, _saved_cam_xf.origin)
-	p.pitch = deg_to_rad(89.3)
-	p.aim_pitch = deg_to_rad(89.3)
+	p.pitch = spoof_pitch_rad
+	p.aim_pitch = spoof_pitch_rad
 	p.prev_basis = p.basis()
 	if cockpit != null:
-		cockpit.s_pitch = deg_to_rad(89.3)
-		cockpit.head_pitch = deg_to_rad(89.3)
-		cockpit._aim_pitch = deg_to_rad(89.3)
+		cockpit.s_pitch = spoof_pitch_rad
+		cockpit.head_pitch = spoof_pitch_rad
+		cockpit._aim_pitch = spoof_pitch_rad
 		var pcam = cockpit.get("pilot_cam")
 		if pcam != null and pcam is Camera3D and pcam != world_cam:
 			_saved_has_pcam = true
