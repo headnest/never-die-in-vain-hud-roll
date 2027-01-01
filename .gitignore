@@ -1,0 +1,8 @@
+# Ignore everything in the game directory by default
+*
+
+# Track only this HUD mod's source and docs
+!.gitignore
+!README.md
+!hud_roll.gd
+!hud_roll_sub.gd
