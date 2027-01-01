@@ -1,8 +1,8 @@
 extends "res://scripts/hud.gd"
 
-# Roll-stabilized attitude symbology for LORE (and RING SIGHT) HUD styles.
-# STANDARD HUD is left unmodified.
-# Center gun reticle and rangefinder readout use the game's original drawing.
+# Roll-stabilized LORE pitch ladder for Never Die in Vain.
+# Keeps the game's original center reticle, ring sight, rangefinder, and hit marks unmodified.
+# STANDARD and RING SIGHT HUD styles are left unmodified.
 
 var _hud_lore_scr: Script = null
 var _spoof_active: bool = false
@@ -22,7 +22,6 @@ var _saved_ck_hpitch: float = 0.0
 var _saved_ck_apitch: float = 0.0
 var _real_view_pitch_deg: float = 0.0
 var _real_roll_rad: float = 0.0
-var _drawing_fan_reticle: bool = false
 
 func _ensure_lore_script() -> Script:
 	if _hud_lore_scr == null:
@@ -179,17 +178,7 @@ func _reticle(f, w, h):
 	if is_lore_active:
 		_draw_lore_pitch_ladder(f, float(w), float(h), _real_view_pitch_deg, _real_roll_rad)
 
-	# Suppress vanilla closed HudFan.ring whenever LORE or RING SIGHT is active,
-	# while keeping vanilla 3D boresight projection, rangefinder, reticle, and hit/jam marks.
-	if (bool(lore) or bool(fan)) and _is_flight_hud_ready():
-		var prev_fan: bool = bool(fan)
-		_drawing_fan_reticle = true
-		fan = false
-		super._reticle(f, w, h)
-		fan = prev_fan
-		_drawing_fan_reticle = false
-	else:
-		super._reticle(f, w, h)
+	super._reticle(f, w, h)
 
 func _proj(at, raw = false):
 	var s: bool = _spoof_active
@@ -236,9 +225,9 @@ func _draw_lore_pitch_ladder(f: Font, w: float, h: float, pitch_deg: float, roll
 
 	var center := Vector2(w * 0.5, h * 0.5)
 	var sc: float = h / 720.0
-	# Circular culling around reticle center: arc radius (96*sc) + outward tick (10*sc) + 2px margin.
+	# Circular culling around vanilla center reticle / ring (~64*sc + ticks).
 	var cull_c: Vector2 = _ret_at if (_ret_at.x > 1.0 and _ret_at.y > 1.0) else center
-	var cull_r: float = (96.0 + 10.0) * sc + 2.0
+	var cull_r: float = 74.0 * sc
 
 	var t_dx: float = float(hl.tape_dx(w))
 	var t_half: float = float(hl.tape_half(h))
@@ -273,18 +262,23 @@ func _draw_lore_pitch_ladder(f: Font, w: float, h: float, pitch_deg: float, roll
 		var alpha_k: float = clampf((t_half - absf(dy)) / 24.0, 0.0, 1.0)
 		var l_col := Color(base_line.r, base_line.g, base_line.b, base_line.a * alpha_k)
 		var i_col := Color(base_ink.r, base_ink.g, base_ink.b, base_ink.a * alpha_k)
+		var sh_col := Color(0.0, 0.0, 0.0, 0.55 * alpha_k)
 
 		if deg == 0:
 			var h_col := Color(l_col.r, l_col.g, l_col.b, l_col.a * 0.78)
+			var h_sh := Color(0.0, 0.0, 0.0, 0.45 * alpha_k)
 			for side in [-1.0, 1.0]:
 				var p0 := _rot_pt(center, side * x_in0, dy, cos_r, sin_r)
 				var p1 := _rot_pt(center, side * x_out0, dy, cos_r, sin_r)
+				_draw_line_outside_circle(p0, p1, h_sh, 3.4, cull_c, cull_r)
 				_draw_line_outside_circle(p0, p1, h_col, 1.6, cull_c, cull_r)
 		elif deg > 0:
 			for side in [-1.0, 1.0]:
 				var p0 := _rot_pt(center, side * x_in, dy, cos_r, sin_r)
 				var p1 := _rot_pt(center, side * x_out, dy, cos_r, sin_r)
 				var pt := _rot_pt(center, side * x_in, dy + tick_h, cos_r, sin_r)
+				_draw_line_outside_circle(p0, p1, sh_col, 3.3, cull_c, cull_r)
+				_draw_line_outside_circle(p0, pt, sh_col, 3.2, cull_c, cull_r)
 				_draw_line_outside_circle(p0, p1, l_col, 1.5, cull_c, cull_r)
 				_draw_line_outside_circle(p0, pt, l_col, 1.4, cull_c, cull_r)
 		else:
@@ -297,15 +291,18 @@ func _draw_lore_pitch_ladder(f: Font, w: float, h: float, pitch_deg: float, roll
 					var d1: float = d0 + seg_w * 0.6
 					var p0 := _rot_pt(center, side * d0, dy, cos_r, sin_r)
 					var p1 := _rot_pt(center, side * d1, dy, cos_r, sin_r)
+					_draw_line_outside_circle(p0, p1, sh_col, 3.3, cull_c, cull_r)
 					_draw_line_outside_circle(p0, p1, l_col, 1.5, cull_c, cull_r)
 				var pi0 := _rot_pt(center, side * x_in, dy, cos_r, sin_r)
 				var pit := _rot_pt(center, side * x_in, dy - tick_h, cos_r, sin_r)
+				_draw_line_outside_circle(pi0, pit, sh_col, 3.2, cull_c, cull_r)
 				_draw_line_outside_circle(pi0, pit, l_col, 1.4, cull_c, cull_r)
 
 		if deg != 0 and f != null:
 			var lbl := str(deg)
 			var lp := _rot_pt(center, x_out + 8.0, dy, cos_r, sin_r) + Vector2(0.0, float(fs) * 0.35)
 			if lp.distance_to(cull_c) > cull_r + 2.0 and lp.x > center.x - t_dx + 14.0 and lp.x < center.x + t_dx - 28.0:
+				_over.draw_string(f, lp + Vector2(1.0, 1.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, sh_col)
 				_over.draw_string(f, lp, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, i_col)
 
 func _rot_pt(center: Vector2, lx: float, ly: float, cos_r: float, sin_r: float) -> Vector2:
@@ -313,70 +310,3 @@ func _rot_pt(center: Vector2, lx: float, ly: float, cos_r: float, sin_r: float) 
 		center.x + lx * cos_r - ly * sin_r,
 		center.y + lx * sin_r + ly * cos_r
 	)
-
-func _reticle_mark(c, col, third):
-	if not (bool(lore) or bool(fan) or _drawing_fan_reticle) or p == null or world_cam == null or _over == null:
-		super._reticle_mark(c, col, third)
-		return
-
-	# 1. Draw the game's original center gun reticle (with native BETA target-assist highlight).
-	# Pass third = false so 3rd-person doesn't draw the vanilla closed ring over our Awareness Arc.
-	super._reticle_mark(c, col, false)
-
-	var pitch_deg: float = _real_view_pitch_deg
-	var roll_rad: float = _real_roll_rad
-
-	var h: float = _over.size.y if _over.size.y > 0.0 else 720.0
-	var sc: float = h / 720.0
-	var ctr: Vector2 = c
-	var arc_col: Color = col
-	if bool(lore):
-		var hl := _ensure_lore_script()
-		if hl != null:
-			var k: float = clampf(float(os_k), 0.2, 1.5)
-			var c_line: Color = hl.LINE
-			arc_col = Color(c_line.r * k, c_line.g * k, c_line.b * k, c_line.a)
-
-	# 2. Attitude Awareness Arc (1.5x radius = 96*sc, view pitch + TSF roll):
-	#    pitch =   0 deg -> 180 deg arc (bottom semicircle)
-	#    pitch = +90 deg ->   0 deg (arc disappears)
-	#    pitch = -90 deg -> 360 deg (full circle)
-	var r_arc: float = 96.0 * sc
-	var tick_len: float = 10.0 * sc
-	var arc_deg: float = clampf(180.0 - 2.0 * pitch_deg, 0.0, 360.0)
-	var nadir_a: float = PI * 0.5 + roll_rad
-
-	if arc_deg >= 359.5:
-		_over.draw_arc(ctr, r_arc, 0.0, TAU, 96, arc_col, 1.7, true)
-	elif arc_deg > 0.5:
-		var half_arc: float = deg_to_rad(arc_deg * 0.5)
-		var a_start: float = nadir_a - half_arc
-		var a_end: float = nadir_a + half_arc
-		var pts: int = maxi(20, int(round(arc_deg / 360.0 * 96.0)))
-		_over.draw_arc(ctr, r_arc, a_start, a_end, pts, arc_col, 1.7, true)
-
-		# Outward end-cap ticks (same radial start r_arc and same length tick_len as horizontal ticks)
-		for ea in [a_start, a_end]:
-			var ed := Vector2(cos(ea), sin(ea))
-			_over.draw_line(ctr + ed * r_arc, ctr + ed * (r_arc + tick_len), arc_col, 1.6, true)
-
-	# 3. Reference decorations:
-	#    - Screen-fixed horizontal ticks (left & right at 9 & 3 o'clock)
-	_over.draw_line(ctr + Vector2(-r_arc, 0.0), ctr + Vector2(-(r_arc + tick_len), 0.0), arc_col, 1.6, true)
-	_over.draw_line(ctr + Vector2(r_arc, 0.0), ctr + Vector2(r_arc + tick_len, 0.0), arc_col, 1.6, true)
-
-	#    - Screen-fixed nadir (bottom 6 o'clock) outward chevron (vertex right on r_arc)
-	var ch_len: float = 8.5 * sc
-	var ch_half_w: float = 5.0 * sc
-	var bot_tip := ctr + Vector2(0.0, r_arc)
-	_over.draw_line(bot_tip, bot_tip + Vector2(-ch_half_w, ch_len), arc_col, 1.5, true)
-	_over.draw_line(bot_tip, bot_tip + Vector2(ch_half_w, ch_len), arc_col, 1.5, true)
-
-	#    - Arc-center (roll-following nadir) inward chevron (vertex right on r_arc)
-	if arc_deg > 12.0:
-		var rad := Vector2(cos(nadir_a), sin(nadir_a))
-		var tan_v := Vector2(-rad.y, rad.x)
-		var arc_tip := ctr + rad * r_arc
-		var leg_base := arc_tip - rad * ch_len
-		_over.draw_line(arc_tip, leg_base - tan_v * ch_half_w, arc_col, 1.5, true)
-		_over.draw_line(arc_tip, leg_base + tan_v * ch_half_w, arc_col, 1.5, true)

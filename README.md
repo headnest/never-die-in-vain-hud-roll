@@ -1,19 +1,16 @@
-# Never Die in Vain - HUD Roll & Attitude Awareness Arc Mod
+# Never Die in Vain - HUD Roll-Stabilized Pitch Ladder Mod
 
 > **Code Mod Notice**: This mod contains GDScript source code loaded via Godot's `override.cfg` `[autoload]` mechanism (flagged as `CODE MOD` by NDIV). It does **not** modify `.pck` archives, bypass `mods/` checks, access external files, or use the network.
 
 ## What It Does
-Targets *Never Die in Vain* `0.8.0-alpha` (Godot 4.7.2) in **LORE** (and **RING SIGHT**) HUD styles. **STANDARD** HUD is left untouched.
+Targets *Never Die in Vain* `0.8.x-alpha` (Godot 4.7.2) in **LORE** HUD style. **STANDARD** and **RING SIGHT** HUD styles, as well as the game's original center reticle, ring, rangefinder, and hit indicators, are left untouched.
 
-- **Roll-Stabilized LORE Pitch Ladder**: Draws a roll-rotated pitch ladder (`+10`..`+80` solid rungs, `0` horizon bars, `-10`..`-80` dashed rungs) matched to the active screen camera FOV (`pilot_cam.fov` in 1st-person) with circular culling around the reticle/awareness arc.
-- **Attitude Awareness Arc (F-16 DGFT / Gripen-inspired)**:
-  - Driven by view pitch (`0°` = 180° lower semicircle, `+90°` = 0°, `-90°` = 360° full circle) and TSF hull roll (`p.render_basis()`).
-  - Outward end-cap ticks aligned with fixed horizontal 9/3 o'clock reference ticks, fixed 6 o'clock outward chevron, and roll-following arc-center inward chevron.
-  - Preserves the game's original center gun reticle, BETA target-assist highlight, and rangefinder readout.
+- **Roll-Stabilized LORE Pitch Ladder**: Draws a roll-rotated pitch ladder (`+10`..`+80` solid rungs, `0` horizon bars, `-10`..`-80` dashed rungs) with dark outlines, matched to the active screen camera FOV (`pilot_cam.fov` in 1st-person, `zoom.cam.fov` in full-screen optical zoom) and circularly culled around the center reticle ring.
+- *(Optional `x_gun` branch)*: Adds an F-16 DGFT / Gripen-inspired Attitude Awareness Arc, dotless `X` gun reticle with `◇` target/assist symbology, km rangefinder, and inner `○` hit indicator.
 
 ## Files
 - `hud_roll.gd`: Autoload watcher that attaches `hud_roll_sub.gd` to `Main.hud` on each sortie while preserving all existing HUD state variables.
-- `hud_roll_sub.gd`: Subclass of `res://scripts/hud.gd` implementing the pitch ladder, circular culling, and attitude awareness arc.
+- `hud_roll_sub.gd`: Subclass of `res://scripts/hud.gd` implementing the roll-stabilized LORE pitch ladder and circular culling.
 
 ## Installation
 1. Copy `hud_roll.gd` and `hud_roll_sub.gd` into the game folder next to `NDIV.exe`.
