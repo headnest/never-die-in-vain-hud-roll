@@ -489,7 +489,7 @@ func _reticle_mark(c, col, third):
 		var rf_fs: int = maxi(11, int(round(h * 0.014)))
 		var rf_txt: String = _get_range_text()
 		var rf_w: float = 120.0 * sc
-		var rf_pos := Vector2(ctr.x - rf_w * 0.5, ctr.y + 26.0 * sc)
+		var rf_pos := Vector2(ctr.x - rf_w * 0.5, ctr.y + 34.0 * sc)
 		_over.draw_string(rf_font, rf_pos, rf_txt, HORIZONTAL_ALIGNMENT_CENTER, rf_w, rf_fs, ink_col)
 
 	# 3. Attitude Awareness Arc (1.5x radius = 96*sc, view pitch + TSF roll):
