@@ -183,12 +183,18 @@ func _draw_static(part):
 func _draw_over():
 	if _is_flight_hud_ready():
 		_sample_attitude()
-	# Never spoof world_cam during _draw_over(): static helpers like HudTsf.draw
-	# (red HVT / green friendly / orange BETA brackets) and HudObjectives.marks
-	# read world_cam directly. Vanilla LORE pitch ladder is suppressed in _draw_static(0).
+	# Spoof only the pre-_reticle() phase of _draw_over() (where HudLore.tapes runs).
+	# _reticle() calls _restore_spoof() and leaves world_cam real for the entire
+	# post-_reticle() phase (HudTsf.draw red/green/orange brackets, HudObjectives.marks, etc.).
+	var is_lore_active: bool = bool(lore) and _is_flight_hud_ready()
+	if is_lore_active:
+		_apply_spoof()
 	super._draw_over()
+	_restore_spoof()
 
 func _reticle(f, w, h):
+	_restore_spoof()
+
 	var is_lore_active: bool = bool(lore) and _is_flight_hud_ready()
 	if is_lore_active:
 		_draw_lore_pitch_ladder(f, float(w), float(h), _real_view_pitch_deg, _real_roll_rad)
