@@ -30,8 +30,9 @@ var _aim_a: float = 0.0
 var _assist_a: float = 0.0
 var _far_rng_cache: float = INF
 var _far_rng_t: float = 0.0
-var _prev_kills: int = -1
+var _prev_my_kills: int = -1
 var _kill_hit_ms: int = -1000000
+var _main_ref: Node = null
 var _swarm_ref: Node = null
 
 func _ensure_lore_script() -> Script:
@@ -219,9 +220,19 @@ func _hit_marks(c):
 	var hit_col := Color(1.0, 1.0, 1.0, 0.0)
 
 	# Use the exact same Main.swarm hit flags as vanilla _hit_marks,
-	# except Red is strictly gated on actual player kill count increment (no corpse-shot flashes).
+	# except Red requires BOTH player-only Main._my_kills_seen increment AND a recent swarm hit/kill mark
+	# (excludes both wingman kills and corpse shots).
 	var age_kill: float = float(now_ms - _kill_hit_ms)
-	if age_kill >= 0.0 and age_kill < dur_ms:
+	var swarm_mark_recent: bool = false
+	if _swarm_ref != null:
+		var km_v = _swarm_ref.get("mark_kill_ms")
+		if (km_v is int or km_v is float) and absf(float(now_ms - int(km_v))) < 500.0:
+			swarm_mark_recent = true
+		var hm_v = _swarm_ref.get("mark_hit_ms")
+		if (hm_v is int or hm_v is float) and absf(float(now_ms - int(hm_v))) < 500.0:
+			swarm_mark_recent = true
+
+	if age_kill >= 0.0 and age_kill < dur_ms and swarm_mark_recent:
 		best_age = age_kill
 		hit_col = Color(1.0, 0.22, 0.18, 1.0)
 	elif _swarm_ref != null:
@@ -419,16 +430,19 @@ func _process(delta):
 	super._process(delta)
 	var now_ms: int = Time.get_ticks_msec()
 
-	# Track player's own kill count strictly (excludes corpse shots and wingman kills).
-	var cur_kills: int = int(kills)
-	if _prev_kills >= 0 and cur_kills > _prev_kills:
-		_kill_hit_ms = now_ms
-	_prev_kills = cur_kills
+	if _main_ref == null:
+		_main_ref = get_tree().root.get_node_or_null("Main")
+	if _swarm_ref == null and _main_ref != null and _main_ref.get("swarm") != null:
+		_swarm_ref = _main_ref.get("swarm")
 
-	if _swarm_ref == null:
-		var main := get_tree().root.get_node_or_null("Main")
-		if main != null and main.get("swarm") != null:
-			_swarm_ref = main.get("swarm")
+	# Track player-only kill count (Main._my_kills_seen; NOT hud.kills which is shared with wingmen).
+	if _main_ref != null:
+		var mk_v = _main_ref.get("_my_kills_seen")
+		if mk_v is int or mk_v is float:
+			var cur_my_kills: int = int(mk_v)
+			if _prev_my_kills >= 0 and cur_my_kills > _prev_my_kills:
+				_kill_hit_ms = now_ms
+			_prev_my_kills = cur_my_kills
 
 	var assist_on: bool = _is_assist_active()
 	var aim_on: float = _get_aim_target(assist_on)
