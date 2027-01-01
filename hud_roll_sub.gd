@@ -40,6 +40,12 @@ func _is_flight_hud_ready() -> bool:
 
 func _get_screen_fov() -> float:
 	var main := get_tree().root.get_node_or_null("Main")
+	if main != null:
+		var z = main.get("zoom")
+		if z != null and bool(z.get("scope_on")):
+			var zcam = z.get("cam")
+			if zcam != null and zcam is Camera3D:
+				return clampf(float(zcam.fov), 1.0, 140.0)
 	var is_chase: bool = main != null and bool(main.get("chase"))
 	if not is_chase and cockpit != null:
 		var pcam = cockpit.get("pilot_cam")
@@ -92,18 +98,19 @@ func _apply_spoof() -> void:
 	if Vector2(fwd.x, fwd.z).length_squared() > 1e-6:
 		yaw = atan2(-fwd.x, -fwd.z)
 
-	var zenith_b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, deg_to_rad(89.3))
+	var zenith_b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, deg_to_rad(89.9))
+	var spoof_pitch_rad: float = deg_to_rad(120.0)
 
 	_spoof_active = true
 	world_cam.fov = 1.0
 	world_cam.global_transform = Transform3D(zenith_b, _saved_cam_xf.origin)
-	p.pitch = deg_to_rad(89.3)
-	p.aim_pitch = deg_to_rad(89.3)
+	p.pitch = spoof_pitch_rad
+	p.aim_pitch = spoof_pitch_rad
 	p.prev_basis = p.basis()
 	if cockpit != null:
-		cockpit.s_pitch = deg_to_rad(89.3)
-		cockpit.head_pitch = deg_to_rad(89.3)
-		cockpit._aim_pitch = deg_to_rad(89.3)
+		cockpit.s_pitch = spoof_pitch_rad
+		cockpit.head_pitch = spoof_pitch_rad
+		cockpit._aim_pitch = spoof_pitch_rad
 		var pcam = cockpit.get("pilot_cam")
 		if pcam != null and pcam is Camera3D and pcam != world_cam:
 			_saved_has_pcam = true
@@ -156,6 +163,9 @@ func _draw_static(part):
 func _draw_over():
 	if _is_flight_hud_ready():
 		_sample_attitude()
+	# Spoof only the pre-_reticle() phase of _draw_over() (where HudLore.tapes runs).
+	# _reticle() calls _restore_spoof() and leaves world_cam real for the entire
+	# post-_reticle() phase (HudTsf.draw red/green/orange brackets, HudObjectives.marks, etc.).
 	var is_lore_active: bool = bool(lore) and _is_flight_hud_ready()
 	if is_lore_active:
 		_apply_spoof()
@@ -163,7 +173,6 @@ func _draw_over():
 	_restore_spoof()
 
 func _reticle(f, w, h):
-	var was_spoofed: bool = _spoof_active
 	_restore_spoof()
 
 	var is_lore_active: bool = bool(lore) and _is_flight_hud_ready()
@@ -182,64 +191,13 @@ func _reticle(f, w, h):
 	else:
 		super._reticle(f, w, h)
 
-	if was_spoofed or is_lore_active:
-		_apply_spoof()
-
-func _fp_marker(w, h):
+func _proj(at, raw = false):
 	var s: bool = _spoof_active
 	_restore_spoof()
-	super._fp_marker(w, h)
+	var res = super._proj(at, raw)
 	if s:
 		_apply_spoof()
-
-func _waypoint(f, w, h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._waypoint(f, w, h, blink)
-	if s:
-		_apply_spoof()
-
-func _wing_marks(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._wing_marks(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _laser_arrow(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._laser_arrow(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _supply_arrow(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._supply_arrow(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _line_marks(f, w, h, blink):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._line_marks(f, w, h, blink)
-	if s:
-		_apply_spoof()
-
-func _clinger_marks(f, w, h):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._clinger_marks(f, w, h)
-	if s:
-		_apply_spoof()
-
-func _iff_tag(f):
-	var s: bool = _spoof_active
-	_restore_spoof()
-	super._iff_tag(f)
-	if s:
-		_apply_spoof()
+	return res
 
 func _draw_line_outside_circle(p0: Vector2, p1: Vector2, col: Color, width: float, cc: Vector2, cr: float) -> void:
 	var d: Vector2 = p1 - p0
@@ -407,18 +365,18 @@ func _reticle_mark(c, col, third):
 	_over.draw_line(ctr + Vector2(-r_arc, 0.0), ctr + Vector2(-(r_arc + tick_len), 0.0), arc_col, 1.6, true)
 	_over.draw_line(ctr + Vector2(r_arc, 0.0), ctr + Vector2(r_arc + tick_len, 0.0), arc_col, 1.6, true)
 
-	#    - Screen-fixed nadir (bottom 6 o'clock) outward chevron
+	#    - Screen-fixed nadir (bottom 6 o'clock) outward chevron (vertex right on r_arc)
 	var ch_len: float = 8.5 * sc
 	var ch_half_w: float = 5.0 * sc
-	var bot_tip := ctr + Vector2(0.0, r_arc + 1.5 * sc)
+	var bot_tip := ctr + Vector2(0.0, r_arc)
 	_over.draw_line(bot_tip, bot_tip + Vector2(-ch_half_w, ch_len), arc_col, 1.5, true)
 	_over.draw_line(bot_tip, bot_tip + Vector2(ch_half_w, ch_len), arc_col, 1.5, true)
 
-	#    - Arc-center (roll-following nadir) inward chevron
+	#    - Arc-center (roll-following nadir) inward chevron (vertex right on r_arc)
 	if arc_deg > 12.0:
 		var rad := Vector2(cos(nadir_a), sin(nadir_a))
 		var tan_v := Vector2(-rad.y, rad.x)
-		var arc_tip := ctr + rad * (r_arc - 1.5 * sc)
+		var arc_tip := ctr + rad * r_arc
 		var leg_base := arc_tip - rad * ch_len
 		_over.draw_line(arc_tip, leg_base - tan_v * ch_half_w, arc_col, 1.5, true)
 		_over.draw_line(arc_tip, leg_base + tan_v * ch_half_w, arc_col, 1.5, true)
